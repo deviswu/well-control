@@ -1,0 +1,42 @@
+# Python & logs
+__pycache__/
+*.py[cod]
+*.log
+*.tsv
+
+# Model caches & raw well time-series data
+*.pkl
+wells/
+neg_wells/
+new_wells/
+case_bian31327/
+
+# Raw spreadsheets, documents, patents & generated figures
+材料/
+专利文件/
+报告7/
+figs/
+figs2/
+figs7/
+figs7b/
+*.xlsx
+*.xls
+*.docx
+*.doc
+*.pdf
+井漏窗口索引.csv
+
+# Raw / large intermediate JSONs (keep compact evaluation results)
+*.json
+!v9_results.json
+!v84_results.json
+!v8_results.json
+!neg_eval_results.json
+!causal_baseline.json
+!v71.json
+!holdout.json
+!summary_report.json
+
+# Legacy large HTML reports (keep v9 detailed method page)
+*.html
+!v9_井漏预报方法详解.html

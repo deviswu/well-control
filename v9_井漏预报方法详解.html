@@ -1,0 +1,1357 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>井漏实时预报与检测方法（v9）全流程计算与验证详解</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --bg2: #11192e;
+    --card: #152038;
+    --card2: #1a2744;
+    --border: rgba(148, 163, 184, 0.16);
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --cyan: #38bdf8;
+    --teal: #2dd4bf;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --green: #4ade80;
+    --purple: #a78bfa;
+    --code-bg: #0a101f;
+    --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  }
+  body.light {
+    --bg: #f4f7fb;
+    --bg2: #eaf0f8;
+    --card: #ffffff;
+    --card2: #f8fafc;
+    --border: rgba(15, 23, 42, 0.12);
+    --text: #0f172a;
+    --muted: #475569;
+    --cyan: #0284c7;
+    --teal: #0d9488;
+    --amber: #d97706;
+    --red: #dc2626;
+    --green: #16a34a;
+    --purple: #7c3aed;
+    --code-bg: #f1f5f9;
+    --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: "Microsoft YaHei", "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.65;
+    transition: background 0.3s, color 0.3s;
+  }
+
+  /* 顶部导航 */
+  nav {
+    position: sticky; top: 0; z-index: 100;
+    backdrop-filter: blur(14px);
+    background: color-mix(in srgb, var(--bg) 85%, transparent);
+    border-bottom: 1px solid var(--border);
+  }
+  .nav-inner {
+    max-width: 1280px; margin: 0 auto; padding: 12px 24px;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px;
+  }
+  .brand-dot {
+    width: 10px; height: 10px; border-radius: 50%; background: var(--cyan);
+    box-shadow: 0 0 12px var(--cyan);
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.35); opacity: 0.65; }
+  }
+  .nav-links { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+  .nav-links a {
+    color: var(--muted); text-decoration: none; font-size: 13.5px; padding: 5px 10px;
+    border-radius: 6px; transition: all 0.2s;
+  }
+  .nav-links a:hover { color: var(--cyan); background: rgba(56, 189, 248, 0.1); }
+  .btn {
+    background: var(--card2); color: var(--text); border: 1px solid var(--border);
+    padding: 6px 13px; border-radius: 8px; cursor: pointer; font-size: 13px;
+    transition: all 0.2s; font-family: inherit;
+  }
+  .btn:hover { border-color: var(--cyan); color: var(--cyan); }
+  .btn.active, .btn-primary {
+    background: linear-gradient(135deg, #0284c7, #0d9488);
+    color: #fff; border-color: transparent;
+  }
+  .btn-primary:hover { filter: brightness(1.1); color: #fff; }
+
+  .container { max-width: 1280px; margin: 0 auto; padding: 28px 24px 80px; }
+
+  /* Hero */
+  .hero {
+    background: radial-gradient(circle at 85% 15%, rgba(56, 189, 248, 0.16), transparent 45%),
+                radial-gradient(circle at 15% 85%, rgba(45, 212, 191, 0.12), transparent 40%),
+                var(--card);
+    border: 1px solid var(--border);
+    border-radius: 20px; padding: 36px 36px 32px;
+    box-shadow: var(--shadow); margin-bottom: 32px;
+  }
+  .hero-badge {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 12px; font-weight: 600; color: var(--cyan);
+    background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.3);
+    padding: 4px 12px; border-radius: 999px; margin-bottom: 14px;
+  }
+  .hero h1 { font-size: 30px; line-height: 1.25; margin-bottom: 12px; }
+  .hero p { color: var(--muted); max-width: 920px; font-size: 15px; }
+
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 16px; margin-top: 26px;
+  }
+  .kpi {
+    background: var(--card2); border: 1px solid var(--border);
+    border-radius: 14px; padding: 18px 20px; position: relative; overflow: hidden;
+  }
+  .kpi::after {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px;
+    background: var(--accent, var(--cyan));
+  }
+  .kpi-label { font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+  .kpi-val { font-size: 26px; font-weight: 800; color: var(--accent, var(--cyan)); }
+  .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+  /* 章节标题 */
+  section { margin-top: 46px; }
+  .sec-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 12px; margin-bottom: 18px; border-bottom: 1px solid var(--border); padding-bottom: 10px;
+    flex-wrap: wrap;
+  }
+  .sec-head h2 { font-size: 22px; display: flex; align-items: center; gap: 10px; }
+  .sec-num {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 28px; height: 28px; border-radius: 8px; font-size: 14px; font-weight: 700;
+    background: rgba(56, 189, 248, 0.16); color: var(--cyan);
+  }
+  .sec-desc { font-size: 13.5px; color: var(--muted); }
+
+  /* 卡片与网格 */
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; padding: 22px 24px; box-shadow: var(--shadow);
+  }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 20px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
+
+  /* 流程图 SVG 容器 */
+  .arch-wrap {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; padding: 20px; overflow-x: auto; box-shadow: var(--shadow);
+  }
+  .flow-dash {
+    stroke-dasharray: 8 6;
+    animation: dashMove 1.2s linear infinite;
+  }
+  @keyframes dashMove {
+    to { stroke-dashoffset: -28; }
+  }
+
+  /* 分步计算手风琴/步骤卡 */
+  .steps-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 18px;
+  }
+  .step-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; padding: 20px 22px; transition: transform 0.2s, border-color 0.2s;
+    position: relative;
+  }
+  .step-card:hover { transform: translateY(-2px); border-color: rgba(56, 189, 248, 0.45); }
+  .step-tag {
+    display: inline-block; font-size: 11.5px; font-weight: 700; letter-spacing: 0.5px;
+    padding: 2px 9px; border-radius: 6px; margin-bottom: 8px;
+    background: rgba(56, 189, 248, 0.14); color: var(--cyan);
+  }
+  .step-card h3 { font-size: 17px; margin-bottom: 10px; }
+  .step-card p, .step-card li { font-size: 13.5px; color: var(--muted); }
+  .step-card ul { padding-left: 18px; margin-top: 8px; }
+  .step-card li { margin-bottom: 5px; }
+  .formula {
+    background: var(--code-bg); border: 1px solid var(--border);
+    border-left: 3px solid var(--cyan);
+    border-radius: 8px; padding: 10px 13px; margin: 10px 0;
+    font-family: "Cascadia Code", "Consolas", "Courier New", monospace;
+    font-size: 12.5px; color: var(--text); overflow-x: auto; white-space: pre-wrap;
+  }
+
+  /* 交互仿真实验室 */
+  .sim-shell {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 18px; padding: 22px; box-shadow: var(--shadow);
+  }
+  .sim-toolbar {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    justify-content: space-between; margin-bottom: 16px;
+    padding-bottom: 14px; border-bottom: 1px solid var(--border);
+  }
+  .sim-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .sim-grid {
+    display: grid; grid-template-columns: 1.65fr 1fr; gap: 18px; align-items: stretch;
+  }
+  @media (max-width: 960px) {
+    .sim-grid { grid-template-columns: 1fr; }
+    .grid-2 { grid-template-columns: 1fr; }
+    .steps-grid { grid-template-columns: 1fr; }
+  }
+  .canvas-box {
+    background: var(--code-bg); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px; position: relative;
+  }
+  .canvas-box canvas { width: 100%; height: auto; display: block; border-radius: 8px; }
+  .status-strip {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px;
+  }
+  .stat-pill {
+    background: var(--card2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 12px; text-align: center;
+  }
+  .stat-pill .lbl { font-size: 11.5px; color: var(--muted); }
+  .stat-pill .val { font-size: 17px; font-weight: 700; margin-top: 2px; }
+
+  .alarm-banner {
+    margin-top: 12px; padding: 12px 16px; border-radius: 10px;
+    font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 10px;
+    border: 1px solid var(--border); background: var(--card2); transition: all 0.25s;
+  }
+  .alarm-banner.ok { border-color: rgba(74, 222, 128, 0.4); background: rgba(74, 222, 128, 0.1); color: var(--green); }
+  .alarm-banner.warn { border-color: rgba(251, 191, 36, 0.5); background: rgba(251, 191, 36, 0.14); color: var(--amber); }
+  .alarm-banner.crit { border-color: rgba(248, 113, 113, 0.6); background: rgba(248, 113, 113, 0.16); color: var(--red); animation: flashRed 1s infinite; }
+  @keyframes flashRed {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(248, 113, 113, 0.35); }
+    50% { box-shadow: 0 0 18px 2px rgba(248, 113, 113, 0.35); }
+  }
+  .scrubber { width: 100%; accent-color: var(--cyan); cursor: pointer; margin-top: 10px; }
+
+  /* 权重柱状图 */
+  .weight-row {
+    display: grid; grid-template-columns: 120px 1fr 56px; align-items: center;
+    gap: 10px; margin-bottom: 8px; font-size: 13px; cursor: pointer;
+    padding: 4px 6px; border-radius: 6px; transition: background 0.15s;
+  }
+  .weight-row:hover, .weight-row.selected { background: rgba(56, 189, 248, 0.12); }
+  .bar-track { height: 10px; background: var(--code-bg); border-radius: 999px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 999px; transition: width 0.6s ease; }
+
+  /* 表格 */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td {
+    padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  th { color: var(--muted); font-weight: 600; background: var(--card2); font-size: 12.5px; }
+  tr:hover td { background: rgba(56, 189, 248, 0.05); }
+  tr.hl td { background: rgba(56, 189, 248, 0.12); font-weight: 600; }
+  .pill {
+    display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  }
+  .pill-g { background: rgba(74, 222, 128, 0.16); color: var(--green); }
+  .pill-r { background: rgba(248, 113, 113, 0.16); color: var(--red); }
+  .pill-y { background: rgba(251, 191, 36, 0.16); color: var(--amber); }
+  .pill-c { background: rgba(56, 189, 248, 0.16); color: var(--cyan); }
+
+  /* 交叉验证动画卡片 */
+  .fold-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 14px 0; }
+  .fold-box {
+    border: 1px solid var(--border); border-radius: 10px; padding: 10px 8px;
+    text-align: center; font-size: 12.5px; background: var(--card2); transition: all 0.35s;
+  }
+  .fold-box.val {
+    border-color: var(--amber); background: rgba(251, 191, 36, 0.18); color: var(--amber);
+    transform: translateY(-3px); font-weight: 700;
+  }
+  .fold-box.tr { border-color: rgba(56, 189, 248, 0.35); color: var(--cyan); }
+
+  .footer-note {
+    margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--border);
+    font-size: 12.5px; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+  }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="nav-inner">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <span>井漏实时预报与检测方法（v9）详解</span>
+    </div>
+    <div class="nav-links">
+      <a href="#arch">总览架构</a>
+      <a href="#steps">6 步计算详解</a>
+      <a href="#simulator">动画仿真实验室</a>
+      <a href="#weights">14 维权重交互</a>
+      <a href="#validation">严格验证与盲测</a>
+      <a href="#limits">改进路线</a>
+      <button class="btn" id="themeBtn" onclick="toggleTheme()">切换浅色/深色</button>
+    </div>
+  </div>
+</nav>
+
+<div class="container">
+
+  <!-- HERO -->
+  <div class="hero">
+    <div class="hero-badge">STRICTLY CAUSAL · ZERO LEAKAGE · 3-REGIME + PRECURSOR FORECAST</div>
+    <h1>面向 EISC 实时钻井流的井漏预报与检测方法（v9）</h1>
+    <p>
+      本方法融合 <strong>5 s 实时传感器流</strong>、<strong>EISC 井身结构/钻头/钻井液/工程日志</strong> 与 <strong>历史井漏巡检库（357 例）</strong>，
+      采用“<strong>事前 15 min~3 h 黄色风险预警层</strong> + <strong>三工况（泵循环 / 停泵静置 / 起下钻）并行实时检测层</strong> + <strong>非泄漏计划作业门控</strong>”架构。
+      全流程严格因果（仅使用 t 时刻及之前数据），通过 <strong>140 历史正样本 × 20 正常钻进负井（5 折跨井验证）</strong> 与 <strong>8 例 2026-10~12 全新井漏时间盲测</strong> 验证。
+    </p>
+    <div class="kpi-grid">
+      <div class="kpi" style="--accent: var(--cyan);">
+        <div class="kpi-label">OOF 4h 命中率（v9_strict / v9_ops / v9_bal）</div>
+        <div class="kpi-val">43.6% → 53.6%</div>
+        <div class="kpi-sub">原基线 v4 仅 26.4%，同误报档 v9_+R2 达 41.4%</div>
+      </div>
+      <div class="kpi" style="--accent: var(--green);">
+        <div class="kpi-label">20 口纯正常钻进负井误报率</div>
+        <div class="kpi-val">0.157 ~ 0.209</div>
+        <div class="kpi-sub">次/井·天（约为 v7 因果版 0.470 的 1/3）</div>
+      </div>
+      <div class="kpi" style="--accent: var(--amber);">
+        <div class="kpi-label">8 例全新未来井漏严格盲测</div>
+        <div class="kpi-val">62.5% (5/8)</div>
+        <div class="kpi-sub">连续流下含边31-327实达 75% (6/8)，v4/v7 为 50%</div>
+      </div>
+      <div class="kpi" style="--accent: var(--purple);">
+        <div class="kpi-label">事前 15 min~3 h 风险预警</div>
+        <div class="kpi-val">79.3% (3.16×)</div>
+        <div class="kpi-sub">未来盲测 62.5% (2.39× 风险提升倍数)</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SECTION 1: 总体数据流动画架构图 -->
+  <section id="arch">
+    <div class="sec-head">
+      <h2><span class="sec-num">1</span>总体计算架构（实时脉冲数据流）</h2>
+      <span class="sec-desc">所有特征、基线、先验均在时刻 t 严格因果递推，无任何未来信息回看</span>
+    </div>
+    <div class="arch-wrap">
+      <svg viewBox="0 0 1180 330" width="100%" style="min-width:860px; display:block;">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" />
+          </marker>
+          <marker id="arrA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24" />
+          </marker>
+          <marker id="arrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#2dd4bf" />
+          </marker>
+        </defs>
+
+        <!-- 左列：三路数据源 -->
+        <g transform="translate(15, 22)">
+          <rect width="215" height="76" rx="12" fill="rgba(56,189,248,0.12)" stroke="#38bdf8" stroke-width="1.5"/>
+          <text x="14" y="26" fill="#38bdf8" font-size="13" font-weight="700">① 5 s 实时传感器流</text>
+          <text x="14" y="46" fill="#94a3b8" font-size="11.5">PIT1~8 / FLOWIN / FLOWOUTPC</text>
+          <text x="14" y="63" fill="#94a3b8" font-size="11.5">SPP / PUMP1~3 / DEPTH / BIT / WOB / TORQUE</text>
+        </g>
+        <g transform="translate(15, 122)">
+          <rect width="215" height="76" rx="12" fill="rgba(45,212,191,0.12)" stroke="#2dd4bf" stroke-width="1.5"/>
+          <text x="14" y="26" fill="#2dd4bf" font-size="13" font-weight="700">② EISC 工程与钻井液库</text>
+          <text x="14" y="46" fill="#94a3b8" font-size="11.5">井身结构 / 钻头尺寸 → 精确环空体积</text>
+          <text x="14" y="63" fill="#94a3b8" font-size="11.5">泥浆性能 / 层位 / 计划试压替浆日志</text>
+        </g>
+        <g transform="translate(15, 222)">
+          <rect width="215" height="76" rx="12" fill="rgba(167,139,250,0.12)" stroke="#a78bfa" stroke-width="1.5"/>
+          <text x="14" y="26" fill="#a78bfa" font-size="13" font-weight="700">③ 历史井漏知识库（Excel）</text>
+          <text x="14" y="46" fill="#94a3b8" font-size="11.5">357 例历史井漏（严格剔除验证井</text>
+          <text x="14" y="63" fill="#94a3b8" font-size="11.5">及未来日期）→ 地层风险先验</text>
+        </g>
+
+        <!-- 中左：物理重构与原语 -->
+        <g transform="translate(285, 28)">
+          <rect width="245" height="122" rx="12" fill="rgba(21,32,56,0.9)" stroke="#38bdf8" stroke-width="1.5"/>
+          <text x="14" y="26" fill="#e2e8f0" font-size="13.5" font-weight="700">Step 1~3：1 min 因果物理原语</text>
+          <text x="14" y="48" fill="#94a3b8" font-size="11.5">• 交集泥浆池增量重组 + 跳变重基线</text>
+          <text x="14" y="66" fill="#94a3b8" font-size="11.5">• 精确钻进新井眼 / 起下钻排代补偿 ΔV</text>
+          <text x="14" y="84" fill="#94a3b8" font-size="11.5">• 5 min 斜率噪声 σ5 + 双尺度 CUSUM</text>
+          <text x="14" y="102" fill="#94a3b8" font-size="11.5">• 冻结基线水力残差 r_flow, r_spp + 多池一致度</text>
+        </g>
+        <g transform="translate(285, 174)">
+          <rect width="245" height="122" rx="12" fill="rgba(21,32,56,0.9)" stroke="#2dd4bf" stroke-width="1.5"/>
+          <text x="14" y="26" fill="#e2e8f0" font-size="13.5" font-weight="700">Step 4：力学前兆 + 地质先验</text>
+          <text x="14" y="48" fill="#94a3b8" font-size="11.5">• 钻速突增 rop_surge / 扭矩异常 torque_anom</text>
+          <text x="14" y="66" fill="#94a3b8" font-size="11.5">• 排量阶跃 flow_step_up / 钻压突降 wob_drop</text>
+          <text x="14" y="84" fill="#94a3b8" font-size="11.5">• 地层风险先验 form_risk ∈ [0,1]</text>
+          <text x="14" y="102" fill="#94a3b8" font-size="11.5">• 高密度泥浆超额量 den_excess</text>
+        </g>
+
+        <!-- 中右：三工况决策 + 事前预警 -->
+        <g transform="translate(595, 18)">
+          <rect width="275" height="86" rx="12" fill="rgba(56,189,248,0.14)" stroke="#38bdf8" stroke-width="1.6"/>
+          <text x="14" y="24" fill="#38bdf8" font-size="13" font-weight="700">Regime 1：泵循环检测（14 维非负逻辑回归）</text>
+          <text x="14" y="44" fill="#cbd5e1" font-size="11.5">P(t) = σ(wᵀx̃ + b) ≥ τ (0.811) 且 c15 ≤ -0.8</text>
+          <text x="14" y="63" fill="#94a3b8" font-size="11">门控：pstate=1, 非倒浆/起下钻/开停泵瞬态</text>
+          <text x="14" y="78" fill="#2dd4bf" font-size="11">+ ops_gate（试压降级 / 配浆提阈值）</text>
+        </g>
+        <g transform="translate(595, 118)">
+          <rect width="275" height="78" rx="12" fill="rgba(45,212,191,0.14)" stroke="#2dd4bf" stroke-width="1.6"/>
+          <text x="14" y="24" fill="#2dd4bf" font-size="13" font-weight="700">Regime 2/3：停泵静置 &amp; 起下钻超漏</text>
+          <text x="14" y="44" fill="#cbd5e1" font-size="11.5">R2：停泵≥8m 且钻头静止，多池一致净亏空</text>
+          <text x="14" y="62" fill="#cbd5e1" font-size="11.5">R3：起下钻扣除精确排代后仍持续净亏空</text>
+        </g>
+        <g transform="translate(595, 212)">
+          <rect width="275" height="86" rx="12" fill="rgba(251,191,36,0.14)" stroke="#fbbf24" stroke-width="1.6"/>
+          <text x="14" y="24" fill="#fbbf24" font-size="13" font-weight="700">Step 6：事前风险预警层（提前 15m~3h）</text>
+          <text x="14" y="44" fill="#cbd5e1" font-size="11.5">(高风险层位≥0.4 或 密度≥1.45) AND</text>
+          <text x="14" y="62" fill="#cbd5e1" font-size="11.5">(排量阶跃 / 钻速突增 / 扭矩异常 / 慢CUSUM≥1.2)</text>
+          <text x="14" y="78" fill="#fbbf24" font-size="11">推送 EISC 巡检大屏重点盯防</text>
+        </g>
+
+        <!-- 右列：输出 -->
+        <g transform="translate(940, 56)">
+          <rect width="220" height="92" rx="14" fill="rgba(248,113,113,0.16)" stroke="#f87171" stroke-width="2"/>
+          <text x="16" y="30" fill="#f87171" font-size="14" font-weight="800">三级井漏确报（L3）</text>
+          <text x="16" y="52" fill="#e2e8f0" font-size="12">推送司钻房 / 值班室</text>
+          <text x="16" y="72" fill="#94a3b8" font-size="11.5">5 min 决策节拍 · 极低误报</text>
+        </g>
+        <g transform="translate(940, 184)">
+          <rect width="220" height="92" rx="14" fill="rgba(251,191,36,0.15)" stroke="#fbbf24" stroke-width="2"/>
+          <text x="16" y="30" fill="#fbbf24" font-size="14" font-weight="800">黄色事前风险预报</text>
+          <text x="16" y="52" fill="#e2e8f0" font-size="12">推送 EISC 总部巡检大屏</text>
+          <text x="16" y="72" fill="#94a3b8" font-size="11.5">提前 15 min ~ 3 h 预警</text>
+        </g>
+
+        <!-- 动画连接线 -->
+        <path d="M 230 60 L 283 78" stroke="#38bdf8" stroke-width="2" fill="none" class="flow-dash" marker-end="url(#arr)"/>
+        <path d="M 230 160 L 283 118" stroke="#2dd4bf" stroke-width="2" fill="none" class="flow-dash" marker-end="url(#arrG)"/>
+        <path d="M 230 160 L 283 220" stroke="#2dd4bf" stroke-width="2" fill="none" class="flow-dash" marker-end="url(#arrG)"/>
+        <path d="M 230 260 L 283 255" stroke="#a78bfa" stroke-width="2" fill="none" class="flow-dash" marker-end="url(#arr)"/>
+
+        <path d="M 530 82 L 593 62" stroke="#38bdf8" stroke-width="2" fill="none" class="flow-dash" marker-end="url(#arr)"/>
+        <path d="M 530 112 L 593 152" stroke="#2dd4bf" stroke-width="2" fill="none" class="flow-dash" marker-end="url(#arrG)"/>
+        <path d="M 530 220 L 593 80" stroke="#38bdf8" stroke-width="1.8" fill="none" class="flow-dash" marker-end="url(#arr)"/>
+        <path d="M 530 250 L 593 255" stroke="#fbbf24" stroke-width="2" fill="none" class="flow-dash" marker-end="url(#arrA)"/>
+
+        <path d="M 870 62 L 938 92" stroke="#f87171" stroke-width="2.2" fill="none" class="flow-dash" marker-end="url(#arr)"/>
+        <path d="M 870 156 L 938 118" stroke="#2dd4bf" stroke-width="2.2" fill="none" class="flow-dash" marker-end="url(#arrG)"/>
+        <path d="M 870 255 L 938 232" stroke="#fbbf24" stroke-width="2.2" fill="none" class="flow-dash" marker-end="url(#arrA)"/>
+      </svg>
+    </div>
+  </section>
+
+  <!-- SECTION 2: 6步计算详解 -->
+  <section id="steps">
+    <div class="sec-head">
+      <h2><span class="sec-num">2</span>每一步如何计算（数学公式与因果细节）</h2>
+      <span class="sec-desc">对应代码：16_v8_physics.py → 21_build_v84_cache.py → 24_build_v9_cache.py → 25_train_eval_v9.py</span>
+    </div>
+
+    <div class="steps-grid">
+      <div class="step-card">
+        <span class="step-tag">STEP 1 · 1 min 物理重构</span>
+        <h3>交集泥浆池增量 &amp; 精确几何体积补偿</h3>
+        <p>原始总池体积 `PITTOT` 极易受单个传感器掉线、切罐或配浆跳变污染。`v9` 每分钟先取前后两时刻均正常的“交集有效池” $I_m$，剔除单池大于 1.5 m³ 的瞬间跳变（重基线），再扣除精确井眼/钻柱体积变化：</p>
+        <div class="formula">ΔV_raw(m)   = Σ_{k ∈ I_m, |Δv_k| ≤ 1.5} [ V_k(m) - V_k(m-1) ]
+ΔV_hole(m)  = + (π / 4) · D_bit² · ΔDEPTH(m)        (钻进新增井眼)
+ΔV_trip(m)  = - A_steel · ΔBITDEP(m)                (起下钻钢体排代)
+ΔV_exact(m) = ΔV_raw(m) + ΔV_hole(m) + ΔV_trip(m)</div>
+        <ul>
+          <li><strong>倒浆识别（transfer）</strong>：若同一分钟内有池上升、有池下降且相反方向之和相互抵消，则判定为罐间倒浆，屏蔽该分钟。</li>
+          <li><strong>多池一致度（pool_agree）</strong>：统计 15 min 内净下降超过 0.08 m³ 的有效池比例，单池故障或人工局部放浆时该值极低。</li>
+        </ul>
+      </div>
+
+      <div class="step-card">
+        <span class="step-tag">STEP 2 · 自适应噪声与双尺度 CUSUM</span>
+        <h3>5 min 滑动斜率噪声 σ₅ 与快/慢累积和</h3>
+        <p>早期 `v8` 使用 1 min 差分噪声 $\sigma_1$ 导致稳态门限过大（抵消 40~86 m³/h 漏速）。`v9` 改用过去 60 min 稳态段的 <strong>5 min 滑动斜率 MAD</strong> 作为尺度 $\sigma_5$，并并行递推快/慢双尺度 CUSUM：</p>
+        <div class="formula">k5(m)   = [ C_ex(m) - C_ex(m-5) ] / 5               (m³/min)
+σ5(m)   = max(0.02, 1.4826 · MAD(k5_{m-60:m-1}))
+S_fast(m) = max(0, S_fast(m-1) + (-k5(m)/σ5(m) - 0.8))   (快漏)
+S_slow(m) = max(0, S_slow(m-1) + (-k5(m)/σ5(m) - 0.35))  (慢渗漏)
+rate30(m) = - [ C_ex(m) - C_ex(m-30) ] / 0.5        (m³/h)</div>
+        <ul>
+          <li>每 <strong>5 min 决策节拍</strong>采样一次特征，兼顾实时性与抗高频抖动。</li>
+          <li>同步输出 15 min 累计净变化 <code>c15</code>、10 min 净变化 <code>c10</code> 与 30 min 漏速 <code>rate30</code>。</li>
+        </ul>
+      </div>
+
+      <div class="step-card">
+        <span class="step-tag">STEP 3 · 冻结基线水力残差</span>
+        <h3>排量自适应归一化 + 泵速条件水力协同</h3>
+        <p>不同井的 `FLOWIN` 单位不统一（L/s、m³/min、m³/s），算法依据过去 300 分钟正排量中位数自动归一到 L/s；随后在稳态泵循环下建立<strong>按排量分档的出口流量与立压期望基线</strong>：</p>
+        <div class="formula">r_flow(m) = (FLOWOUTPC(m) - μ_flow(Q_bin)) / max(5, μ_flow)
+r_spp(m)  = (SPP(m)       - μ_spp(Q_bin))  / max(2, μ_spp)
+joint_flow = min(1, S_slow / 3.0) · max(0, -median(r_flow))</div>
+        <ul>
+          <li><strong>异常期基线冻结</strong>：一旦检测到池量开始下降（疑似漏失），立即冻结 $\mu_{\text{flow}}, \mu_{\text{spp}}$ 更新，防止缓慢漏失把基线“拉低”导致自盲。</li>
+          <li><strong>立压降伪影抑制</strong>：当出口流量正常（<code>r_flow &gt; -0.05</code>）时屏蔽立压单独下跌，避免钻头水眼冲蚀/泵阀泄漏造成误报。</li>
+        </ul>
+      </div>
+
+      <div class="step-card">
+        <span class="step-tag">STEP 4 · 力学前兆 + 无泄漏先验</span>
+        <h3>钻进异常特征与 EISC 地质/泥浆融合</h3>
+        <p>每次 5 min 决策仅回看过去 60 min 钻进基线与当天之前 EISC 历史记录，计算钻进力学突变及地质先验：</p>
+        <div class="formula">rop_surge   = clip(ΔDEPTH_5m / med(ΔDEPTH_5m) - 1, 0, 5)
+torque_anom = clip((max_5m(TORQUE) - med_60m) / med_60m, 0, 3)
+flow_step_up = 1  if  (Q(m) - min(Q_{m-30:m-5})) / base ≥ 12%
+form_risk(f) = ln(1 + count_train(f)) / ln(1 + max_count)
+den_excess   = clip(ρ_mud - 1.15, 0, 1.2)</div>
+        <ul>
+          <li><strong>零泄漏地层统计</strong>：在 5 折交叉验证的每一折内部，仅统计<strong>训练集井且 2026-10-21 之前</strong>的历史井漏层位频次，彻底杜绝验证井和未来信息泄漏。</li>
+          <li>实时结合当前井深与 `curDayHorizon` 匹配所在层位，查表获得 `form_risk`；从 `/fluidPerf/list` 因果前向填充最新泥浆密度 $\rho_{\text{mud}}$。</li>
+        </ul>
+      </div>
+
+      <div class="step-card">
+        <span class="step-tag">STEP 5 · 三工况并行决策 + ops_gate</span>
+        <h3>全工况覆盖 + 计划作业门控</h3>
+        <p>克服旧版“停泵/起下钻一刀切屏蔽”导致 36 例漏报的缺陷，三路工况独立判定并取并集触发三级报警（L3）：</p>
+        <div class="formula">Regime 1 (泵循环): P = σ(Σ_{j=1..14} w_j · (x_j - μ_j)/σ_j + b) ≥ τ
+   约束: w_j ≥ 0 (非负单调), L2=12.0, τ_strict=0.811, c15 ≤ -0.8
+Regime 2 (停泵≥8m且钻头静止):
+   c15 ≤ -2.0 ∧ rate30 ≥ 3.0 ∧ S_slow ≥ 1.8 ∧ pool_agree ≥ 0.35
+Regime 3 (起下钻超额漏失):
+   c15 ≤ -2.2 ∧ rate30 ≥ 3.5 ∧ S_slow ≥ 2.0 ∧ pool_agree ≥ 0.35</div>
+        <ul>
+          <li><strong>非泄漏计划作业门控（ops_gate）</strong>：从工程日志仅匹配试压/坐封等（<code>op=2</code> 降级为 L2）或配浆/替浆/循环（<code>op=1</code> 提高 $\tau+0.05$ 且多 1 步确认），严禁匹配“漏/失返/堵漏”词条。</li>
+        </ul>
+      </div>
+
+      <div class="step-card">
+        <span class="step-tag">STEP 6 · 事前风险预警层</span>
+        <h3>提前 15 min ~ 3 h 黄色风险提示</h3>
+        <p>在真实液面发生大幅亏空之前，只要同时满足“地质/密度高风险底色”与“实时力学或水力微前兆”，立即亮起黄色风险预警：</p>
+        <div class="formula">Precursor(t) =
+  ( form_risk ≥ 0.40  OR  ρ_mud ≥ 1.45 g/cm³ )
+  AND
+  ( flow_step_up > 0  OR  rop_surge ≥ 1.8
+    OR torque_anom ≥ 0.40  OR  S_slow ≥ 1.2 )
+  AND  ( 非数据缺失  AND  非罐间倒浆 )</div>
+        <ul>
+          <li><strong>物理意义</strong>：当钻头钻遇历史高漏失层位（如石盒子、沙河街、太古界潜山）或采用高密度泥浆压井时，一旦出现排量上调、钻速突增（放空/裂缝）、扭矩波动或慢速 CUSUM 抬升，即提前 15 min~3 h 提醒重点盯防。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 3: 交互式实时动画仿真实验室 -->
+  <section id="simulator">
+    <div class="sec-head">
+      <h2><span class="sec-num">3</span>交互式动画仿真实验室（直观演示每一步计算）</h2>
+      <span class="sec-desc">切换 4 种现场典型工况，动态观察泥浆池、井筒、CUSUM、概率 P(t) 与报警状态联动</span>
+    </div>
+
+    <div class="sim-shell">
+      <div class="sim-toolbar">
+        <div class="sim-group">
+          <button class="btn active" id="sc0" onclick="selectScenario(0)">① 泵循环井漏（Regime 1 + 事前预警）</button>
+          <button class="btn" id="sc1" onclick="selectScenario(1)">② 停泵静置井漏（Regime 2）</button>
+          <button class="btn" id="sc2" onclick="selectScenario(2)">③ 起下钻超额漏失（Regime 3）</button>
+          <button class="btn" id="sc3" onclick="selectScenario(3)">④ 正常钻进+计划试压（ops_gate 抑误报）</button>
+        </div>
+        <div class="sim-group">
+          <button class="btn btn-primary" id="playBtn" onclick="togglePlay()">⏸ 暂停</button>
+          <button class="btn" onclick="resetSim()">↺ 重播</button>
+          <button class="btn" id="speedBtn" onclick="cycleSpeed()">速度: 1×</button>
+          <button class="btn active" id="opsBtn" onclick="toggleOps()">ops_gate: 开</button>
+        </div>
+      </div>
+
+      <div class="sim-grid">
+        <!-- 左侧：实时多通道曲线与计算过程 -->
+        <div class="canvas-box">
+          <canvas id="chartCanvas" width="760" height="430"></canvas>
+          <input type="range" id="timeSlider" class="scrubber" min="0" max="119" value="0" oninput="scrubTime(this.value)" />
+          <div style="display:flex; justify-content:space-between; font-size:12px; color:var(--muted); margin-top:4px;">
+            <span>t = -60 min（稳态基线期）</span>
+            <span id="curTimeLbl" style="color:var(--cyan); font-weight:700;">当前时刻：t = -60 min</span>
+            <span>t = +60 min</span>
+          </div>
+        </div>
+
+        <!-- 右侧：动画井筒与泥浆池示意图 -->
+        <div class="canvas-box" style="display:flex; flex-direction:column; justify-content:space-between;">
+          <canvas id="rigCanvas" width="440" height="365"></canvas>
+          <div class="status-strip">
+            <div class="stat-pill"><div class="lbl">15m 净增量 c15</div><div class="val" id="vC15">0.0 m³</div></div>
+            <div class="stat-pill"><div class="lbl">慢 CUSUM S_slow</div><div class="val" id="vSS">0.00</div></div>
+            <div class="stat-pill"><div class="lbl">多池一致 pa</div><div class="val" id="vPA">0.00</div></div>
+            <div class="stat-pill"><div class="lbl">R1 概率 P(t)</div><div class="val" id="vProb">0.05</div></div>
+          </div>
+          <div id="alarmBanner" class="alarm-banner ok">
+            <span id="alarmIcon">●</span>
+            <span id="alarmText">状态正常：基线稳定学习中</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 4: 14 维非负逻辑回归权重与交互试算 -->
+  <section id="weights">
+    <div class="sec-head">
+      <h2><span class="sec-num">4</span>Regime 1 冻结模型：14 维非负单调权重与交互试算</h2>
+      <span class="sec-desc">所有权重强制非负（w ≥ 0），保证“越像井漏，概率越单调上升”，完全可解释</span>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <h3 style="font-size:16px; margin-bottom:14px;">2026-10-20 冻结权重分布（点击特征查看物理含义）</h3>
+        <div id="weightBars"></div>
+      </div>
+      <div class="card" style="display:flex; flex-direction:column; justify-content:space-between;">
+        <div>
+          <h3 style="font-size:16px; margin-bottom:10px;">特征物理含义与交互诊断</h3>
+          <div id="featExplain" class="formula" style="min-height:110px;">
+            点击左侧任意特征条，查看该特征在 v9 中的计算方式、物理意义及权重作用。
+          </div>
+          <h3 style="font-size:15px; margin:16px 0 10px;">互动试算器：调整核心实时指标，观察 P(t) 变化</h3>
+          <div style="display:grid; gap:10px; font-size:13px;">
+            <label>30 min 漏速 rate30：<strong id="sRateV">6.0</strong> m³/h
+              <input type="range" id="sRate" min="0" max="25" step="0.5" value="6" style="width:100%; accent-color:var(--cyan);" oninput="calcInteractiveProb()"/>
+            </label>
+            <label>慢尺度 CUSUM S_slow：<strong id="sSSV">3.0</strong>
+              <input type="range" id="sSS" min="0" max="12" step="0.2" value="3.0" style="width:100%; accent-color:var(--cyan);" oninput="calcInteractiveProb()"/>
+            </label>
+            <label>出口流量相对下跌 -r_flow：<strong id="sRFV">0.12</strong>
+              <input type="range" id="sRF" min="0" max="0.6" step="0.02" value="0.12" style="width:100%; accent-color:var(--teal);" oninput="calcInteractiveProb()"/>
+            </label>
+            <label>多池一致度 pool_agree：<strong id="sPAV">0.60</strong>
+              <input type="range" id="sPA" min="0" max="1" step="0.05" value="0.60" style="width:100%; accent-color:var(--teal);" oninput="calcInteractiveProb()"/>
+            </label>
+            <label>地层风险先验 form_risk：<strong id="sFMV">0.70</strong>
+              <input type="range" id="sFM" min="0" max="1" step="0.05" value="0.70" style="width:100%; accent-color:var(--purple);" oninput="calcInteractiveProb()"/>
+            </label>
+          </div>
+        </div>
+        <div id="calcOut" class="alarm-banner warn" style="margin-top:14px;">
+          <span>实时融合后验概率 P(t) = 0.842（≥ τ_strict 0.811 → 触发三级井漏确报）</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 5: 严格因果验证体系与结果 -->
+  <section id="validation">
+    <div class="sec-head">
+      <h2><span class="sec-num">5</span>如何验证（防泄漏协议 + 5 折跨井 OOF + 未来盲测）</h2>
+      <span class="sec-desc">杜绝“同井泄漏、未来泄漏、虚高旧口径”，采用三层递进严格验证体系</span>
+    </div>
+
+    <div class="grid-2" style="margin-bottom:20px;">
+      <div class="card">
+        <h3 style="font-size:16px; margin-bottom:8px;">验证协议一：按井号分组 5 折交叉验证（GroupKFold）</h3>
+        <p style="font-size:13px; color:var(--muted);">
+          140 个历史井漏窗（86 口井）与 20 口纯正常钻进负井（458.7 h = 19.11 井·天）严格按<strong>井号</strong>划分为 5 折。
+          每折内重新计算地层先验、拟合 14 维权重并在训练负井上以目标误报率上限标定阈值，仅在从未见过的验证井上评估。
+        </p>
+        <div class="fold-grid" id="foldAnim">
+          <div class="fold-box val">Fold 1<br/><small>验证井 (OOF)</small></div>
+          <div class="fold-box tr">Fold 2<br/><small>训练+标定</small></div>
+          <div class="fold-box tr">Fold 3<br/><small>训练+标定</small></div>
+          <div class="fold-box tr">Fold 4<br/><small>训练+标定</small></div>
+          <div class="fold-box tr">Fold 5<br/><small>训练+标定</small></div>
+        </div>
+        <div style="font-size:12.5px; color:var(--muted);">
+          <strong>修正的严格评估口径：</strong>仅认<strong>首次三级报警时刻</strong>（禁止用提前的 L2 冒充 L3 提前量）；
+          多时间窗考核（<code>[t-30m, t+30m/60m/4h]</code>）；单独报告 20 口纯正常钻进负井真实误报率 <code>neg_FA/d</code>。
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="font-size:16px; margin-bottom:8px;">验证协议二 &amp; 三：严格时间盲测 + 152 h 连续实时流</h3>
+        <ul style="font-size:13px; color:var(--muted); padding-left:18px; line-height:1.8;">
+          <li><strong>时间冻结盲测（8 例全新井漏）</strong>：2026-10-20 冻结所有权重、地层统计和阈值，在巡检 Excel 新增的 2026-10-21 ~ 2026-12-04 8 例全新井漏上直接推理，与 `v4`/`v6`/`v7`/`v8.3` 同口径对比。</li>
+          <li><strong>152 h 连续实时流实测（边31-327）</strong>：跨越 6 天完整实时流（漏前 23.5 h 连续正常钻进），检验真实长周期零误报能力与提前报警时间。</li>
+          <li><strong>零泄漏红线</strong>：严禁使用任何含“漏/失返/堵漏”词条的日报做门控；所有特征、基线、异常冻结均为严格单向时间递推。</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- 消融对比表 + Pareto 可视化 -->
+    <div class="card" style="margin-bottom:20px;">
+      <h3 style="font-size:16px; margin-bottom:14px;">140 历史正样本 × 20 正常钻进负井：组分消融与基线对比（OOF）</h3>
+      <div class="grid-2" style="align-items:center;">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>模型 / 消融档位</th>
+                <th>4h 命中</th>
+                <th>60m</th>
+                <th>30m</th>
+                <th>正常钻进误报<br/>neg_FA/d (井数)</th>
+                <th>正常钻进<br/>L2/d</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>v4（原基线）</td><td>26.4%</td><td>—</td><td>17.1%</td><td>0.157 (3/20)</td><td>5.90</td></tr>
+              <tr><td>v6</td><td>28.6%</td><td>—</td><td>18.6%</td><td>0.157 (3/20)</td><td>9.29</td></tr>
+              <tr><td>v7_causal_fixed</td><td>40.7%</td><td>—</td><td>29.3%</td><td>0.470 (6/20)</td><td>11.48</td></tr>
+              <tr><td>v8.3_strict（上轮最优）</td><td>37.9%</td><td>—</td><td>23.6%</td><td>0.157 (2/20)</td><td>2.93</td></tr>
+              <tr><td>v9_base_r1_only (v8.4)</td><td>35.7%</td><td>24.3%</td><td>21.4%</td><td>0.157 (2/20)</td><td>3.19</td></tr>
+              <tr class="hl"><td>v9_+R2_static（+停泵）</td><td><span class="pill pill-g">41.4%</span></td><td>27.1%</td><td>22.9%</td><td><span class="pill pill-g">0.157 (2/20)</span></td><td>3.19</td></tr>
+              <tr class="hl"><td>v9_strict（R1+R2+R3）</td><td><span class="pill pill-c">43.6%</span></td><td>30.7%</td><td>26.4%</td><td><span class="pill pill-c">0.209 (3/20)</span></td><td>3.19</td></tr>
+              <tr class="hl"><td>v9_ops_strict（+ops）</td><td><span class="pill pill-c">50.7%</span></td><td>37.9%</td><td>33.6%</td><td>0.314 (4/20)</td><td>3.19</td></tr>
+              <tr class="hl"><td>v9_balanced（均衡高召回）</td><td><span class="pill pill-y">53.6%</span></td><td>40.7%</td><td>36.4%</td><td>0.419 (5/20)</td><td>3.19</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="canvas-box">
+          <canvas id="paretoCanvas" width="540" height="330"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- 8 例全新未来井漏盲测逐例明细 -->
+    <div class="card">
+      <h3 style="font-size:16px; margin-bottom:12px;">8 例全新未来井漏（2026-10-21 ~ 2026-12-04）严格时间盲测逐例明细</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>井号 / 盲测窗口</th>
+              <th>因果层位</th>
+              <th>泥浆密度</th>
+              <th>v4</th>
+              <th>v7 因果版</th>
+              <th>v9_strict (提前/滞后)</th>
+              <th>事前风险预警</th>
+              <th>说明</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>边31-327 / 20261020_2330</td><td>太古界/潜山</td><td>1.08</td>
+              <td><span class="pill pill-g">命中</span></td><td><span class="pill pill-g">命中</span></td>
+              <td><span class="pill pill-y">切片未中*</span></td><td>—</td>
+              <td style="white-space:normal; max-width:260px;">*152 h 连续流下 0 误报，真实起漏 00:00 前 <strong>+14~19 min 提前命中</strong></td>
+            </tr>
+            <tr class="hl">
+              <td>边台-H103 / 20261026_0751</td><td>沙河街</td><td>1.04</td>
+              <td><span class="pill pill-r">漏报</span></td><td><span class="pill pill-r">漏报</span></td>
+              <td><span class="pill pill-g">命中 (-6m)</span></td><td><span class="pill pill-y">提前命中</span></td>
+              <td>v9 新增工况唯一捕获</td>
+            </tr>
+            <tr class="hl">
+              <td>宜庆21-17X1 / 20261101_1500</td><td>山西</td><td>1.15</td>
+              <td><span class="pill pill-g">命中</span></td><td><span class="pill pill-g">命中</span></td>
+              <td><span class="pill pill-g">提前 +24m</span></td><td><span class="pill pill-y">提前命中</span></td>
+              <td>三级报警比日报提前 24 min</td>
+            </tr>
+            <tr class="hl">
+              <td>米75-02-MC9 / 20261105_1500</td><td>刘家沟</td><td>1.20</td>
+              <td><span class="pill pill-r">漏报</span></td><td><span class="pill pill-r">漏报</span></td>
+              <td><span class="pill pill-g">命中 (-21m)</span></td><td><span class="pill pill-y">提前命中</span></td>
+              <td>v4/v7 均漏报，v9 成功捕获</td>
+            </tr>
+            <tr>
+              <td>宜10-14-58X2 / 20261106_0700</td><td>石千峰</td><td>1.16</td>
+              <td><span class="pill pill-r">漏报</span></td><td><span class="pill pill-r">漏报</span></td>
+              <td><span class="pill pill-r">漏报</span></td><td>—</td>
+              <td>微小渗漏/无显著池降信号</td>
+            </tr>
+            <tr>
+              <td>宜10-14-58X2 / 20261109_1030</td><td>石盒子</td><td>1.16</td>
+              <td><span class="pill pill-g">命中</span></td><td><span class="pill pill-g">命中</span></td>
+              <td><span class="pill pill-g">命中 (-41m)</span></td><td><span class="pill pill-y">提前命中</span></td>
+              <td>稳定命中</td>
+            </tr>
+            <tr>
+              <td>苏10-45-33H / 20261122_1900</td><td>石盒子</td><td>1.24</td>
+              <td><span class="pill pill-g">命中</span></td><td><span class="pill pill-r">漏报</span></td>
+              <td><span class="pill pill-r">漏报</span></td><td><span class="pill pill-y">提前命中</span></td>
+              <td>事前预警提前命中，未达 L3 阈值</td>
+            </tr>
+            <tr>
+              <td>足220 / 20261203_1930</td><td>沙溪庙</td><td>1.12</td>
+              <td><span class="pill pill-r">漏报</span></td><td><span class="pill pill-g">命中</span></td>
+              <td><span class="pill pill-g">命中 (-26m)</span></td><td>—</td>
+              <td>稳定命中</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 6: 现存局限与下一步改进路线 -->
+  <section id="limits">
+    <div class="sec-head">
+      <h2><span class="sec-num">6</span>现存局限与下一步演进路线</h2>
+      <span class="sec-desc">面向 EISC 现网全天候部署的 5 项重点优化方向</span>
+    </div>
+    <div class="grid-3">
+      <div class="card">
+        <span class="step-tag">改进 1 · 微漏召回</span>
+        <h3 style="font-size:16px; margin-bottom:6px;">罐液位自动切换与长窗质量平衡</h3>
+        <p style="font-size:13px; color:var(--muted);">针对被人工配浆/倒浆掩盖的缓慢渗漏，引入罐液位状态机识别与 1~2 h 累积质量平衡，进一步降低剩余约 45% 漏报。</p>
+      </div>
+      <div class="card">
+        <span class="step-tag">改进 2 · 物理压力窗口</span>
+        <h3 style="font-size:16px; margin-bottom:6px;">实时 ECD 与破裂压力安全裕度</h3>
+        <p style="font-size:13px; color:var(--muted);">结合排量与环空压耗实时计算当量循环密度（ECD），与同区块邻井历史漏失当量密度比对，直接量化“压漏风险”。</p>
+      </div>
+      <div class="card">
+        <span class="step-tag">改进 3 · 非线性交互与在线闭环</span>
+        <h3 style="font-size:16px; margin-bottom:6px;">交互建模 + 预警收窄 + 影子上线</h3>
+        <p style="font-size:13px; color:var(--muted);">用浅层树模型捕捉“高风险层位×钻速/排量突变”；将事前预警正常占用从 25% 收窄至 10% 以内；封装为单点增量状态机在 EISC 开展 2~4 周多井影子测试。</p>
+      </div>
+    </div>
+  </section>
+
+  <div class="footer-note">
+    <span>项目路径：D:\工作\井漏 ｜ 核心产出：23_parse_material_and_fetch_new.py · 24_build_v9_cache.py · 25_train_eval_v9.py · v9_results.json</span>
+    <span>所有数据与权重均来自 2026-12-10 严格因果回放实测结果</span>
+  </div>
+</div>
+
+<script>
+// ================= 主题切换 =================
+function toggleTheme() {
+  document.body.classList.toggle("light");
+  drawPareto();
+  renderSimFrame();
+}
+
+// ================= 14 维权重数据与交互 =================
+const WEIGHTS = [
+  { k: "rate30", w: 0.4495, cat: "液面核心", color: "#38bdf8", desc: "30 分钟等效漏速（m³/h）：基于精确几何补偿后累积曲线计算，权重最高（0.45），直接衡量持续漏失强度。" },
+  { k: "S_slow", w: 0.4213, cat: "CUSUM", color: "#38bdf8", desc: "慢尺度单边 CUSUM：基于 5 min 滑动斜率噪声 σ5 递推（偏移量 0.35），专门捕捉持续慢渗漏，避免高频抖动。" },
+  { k: "joint_flow", w: 0.2898, cat: "水力协同", color: "#2dd4bf", desc: "池降×出口流量联合项：min(1, S_slow/3)·max(0, -r_flow)，只有液面持续下跌且出口返出同步下降时才高激活。" },
+  { k: "form_risk", w: 0.2458, cat: "地质先验", color: "#a78bfa", desc: "无泄漏地层风险先验 ∈ [0,1]：由历史巡检 Excel 剔除验证井和未来日期后对数归一化得到，是除液面/水力外最强的正向特征。" },
+  { k: "-r_spp", w: 0.2160, cat: "水力协同", color: "#2dd4bf", desc: "泵速条件立压负残差（冻结基线）：仅在出口流量未保持正常时生效，防止钻头水眼冲蚀造成误报。" },
+  { k: "-r_flow", w: 0.1984, cat: "水力协同", color: "#2dd4bf", desc: "泵速条件出口流量负残差（冻结基线）：漏失发生时进入井筒的泥浆未全额返出，r_flow 显著转负。" },
+  { k: "den_excess", w: 0.1554, cat: "泥浆先验", color: "#a78bfa", desc: "高密度泥浆超额量 clip(ρ - 1.15, 0, 1.2)：泥浆密度越高、井底液柱压力越接近地层破裂压力，漏失先验风险越大。" },
+  { k: "pool_agree", w: 0.1546, cat: "多池一致", color: "#38bdf8", desc: "15 min 多池一致下跌比例 ∈ [0,1]：真实井漏会导致多个连通活动池同步下跌，有效过滤单池传感器故障。" },
+  { k: "torque_anom", w: 0.1345, cat: "力学前兆", color: "#fbbf24", desc: "扭矩相对 60 min 钻进基线的突增幅度：钻遇破碎带/裂缝/压差卡钻前兆常伴随扭矩波动。" },
+  { k: "S_fast", w: 0.1024, cat: "CUSUM", color: "#38bdf8", desc: "快尺度单边 CUSUM（偏移量 0.8）：对突发性大漏失响应极快。" },
+  { k: "-k5/sig5", w: 0.0261, cat: "液面核心", color: "#38bdf8", desc: "瞬时 5 min 信噪比：当前 5 min 下降斜率除以稳态斜率噪声 σ5。" },
+  { k: "lost_drop", w: 0.0000, cat: "辅助", color: "#64748b", desc: "失返标志与 10 min 池降交集：在 L2 正则下已被 joint_flow 与 -r_flow 吸收，权重归零。" },
+  { k: "flow_step_up", w: 0.0000, cat: "前兆", color: "#64748b", desc: "排量上调 ≥12% 阶跃标志：在线性 R1 模型中归零，但保留在事前风险预警层中作为诱发前兆。" },
+  { k: "rop_surge", w: 0.0000, cat: "前兆", color: "#64748b", desc: "钻速突增（放空/钻遇溶洞裂缝）：线性模型中归零，但在事前风险预警层与高风险层位交互生效。" },
+];
+
+function initWeights() {
+  const wrap = document.getElementById("weightBars");
+  const maxW = 0.46;
+  WEIGHTS.forEach((item, idx) => {
+    const row = document.createElement("div");
+    row.className = "weight-row" + (idx === 0 ? " selected" : "");
+    row.innerHTML = `
+      <span style="font-family:Consolas,monospace; font-weight:600;">${item.k}</span>
+      <div class="bar-track"><div class="bar-fill" style="width:${(item.w / maxW * 100).toFixed(1)}%; background:${item.color};"></div></div>
+      <span style="text-align:right; font-family:Consolas,monospace; color:${item.w>0?'var(--text)':'var(--muted)'};">${item.w.toFixed(4)}</span>
+    `;
+    row.onclick = () => {
+      document.querySelectorAll(".weight-row").forEach(r => r.classList.remove("selected"));
+      row.classList.add("selected");
+      document.getElementById("featExplain").innerHTML =
+        `<strong style="color:${item.color};">[${item.cat}] ${item.k}</strong>（冻结权重 w = ${item.w.toFixed(4)}）\n${item.desc}`;
+    };
+    wrap.appendChild(row);
+  });
+  document.getElementById("featExplain").innerHTML =
+    `<strong style="color:${WEIGHTS[0].color};">[${WEIGHTS[0].cat}] ${WEIGHTS[0].k}</strong>（冻结权重 w = ${WEIGHTS[0].w.toFixed(4)}）\n${WEIGHTS[0].desc}`;
+}
+
+function calcInteractiveProb() {
+  const r = parseFloat(document.getElementById("sRate").value);
+  const ss = parseFloat(document.getElementById("sSS").value);
+  const rf = parseFloat(document.getElementById("sRF").value);
+  const pa = parseFloat(document.getElementById("sPA").value);
+  const fm = parseFloat(document.getElementById("sFM").value);
+  document.getElementById("sRateV").textContent = r.toFixed(1);
+  document.getElementById("sSSV").textContent = ss.toFixed(1);
+  document.getElementById("sRFV").textContent = rf.toFixed(2);
+  document.getElementById("sPAV").textContent = pa.toFixed(2);
+  document.getElementById("sFMV").textContent = fm.toFixed(2);
+
+  // 近似标准化线性得分（复现非负单调逻辑回归趋势）
+  const jf = Math.min(1, ss / 3.0) * rf;
+  const z = -2.35
+    + 0.4495 * ((r - 2.2) / 3.2)
+    + 0.4213 * ((ss - 1.4) / 2.2)
+    + 0.2898 * ((jf - 0.04) / 0.12)
+    + 0.1984 * ((rf - 0.05) / 0.15)
+    + 0.1546 * ((pa - 0.35) / 0.28)
+    + 0.2458 * ((fm - 0.35) / 0.30)
+    + 0.1554 * 0.3;
+  const p = 1 / (1 + Math.exp(-z));
+  const box = document.getElementById("calcOut");
+  if (p >= 0.811) {
+    box.className = "alarm-banner crit";
+    box.innerHTML = `● 实时融合概率 P(t) = ${p.toFixed(3)}（≥ τ_strict 0.811 → 触发三级井漏确报 L3）`;
+  } else if (p >= 0.60) {
+    box.className = "alarm-banner warn";
+    box.innerHTML = `▲ 实时融合概率 P(t) = ${p.toFixed(3)}（处于预警/亚阈值区，建议重点盯防）`;
+  } else {
+    box.className = "alarm-banner ok";
+    box.innerHTML = `● 实时融合概率 P(t) = ${p.toFixed(3)}（正常范围，不触发报警）`;
+  }
+}
+
+// ================= 5 折交叉验证轮播动画 =================
+let activeFold = 0;
+setInterval(() => {
+  activeFold = (activeFold + 1) % 5;
+  const boxes = document.querySelectorAll("#foldAnim .fold-box");
+  boxes.forEach((b, i) => {
+    if (i === activeFold) {
+      b.className = "fold-box val";
+      b.innerHTML = `Fold ${i + 1}<br/><small>验证井 (OOF)</small>`;
+    } else {
+      b.className = "fold-box tr";
+      b.innerHTML = `Fold ${i + 1}<br/><small>训练+标定</small>`;
+    }
+  });
+}, 1800);
+
+// ================= Pareto 散点图（Canvas） =================
+function drawPareto() {
+  const cv = document.getElementById("paretoCanvas");
+  const ctx = cv.getContext("2d");
+  const isLight = document.body.classList.contains("light");
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const pad = { l: 54, r: 24, t: 28, b: 44 };
+  const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+
+  const txt = isLight ? "#334155" : "#94a3b8";
+  const grid = isLight ? "rgba(15,23,42,0.1)" : "rgba(148,163,184,0.14)";
+
+  // 网格
+  ctx.strokeStyle = grid; ctx.lineWidth = 1;
+  ctx.font = "11px Microsoft YaHei"; ctx.fillStyle = txt;
+  for (let y = 20; y <= 60; y += 10) {
+    const py = pad.t + ph * (1 - (y - 20) / 40);
+    ctx.beginPath(); ctx.moveTo(pad.l, py); ctx.lineTo(W - pad.r, py); ctx.stroke();
+    ctx.fillText(y + "%", 14, py + 4);
+  }
+  for (let x = 0; x <= 0.5; x += 0.1) {
+    const px = pad.l + pw * (x / 0.55);
+    ctx.beginPath(); ctx.moveTo(px, pad.t); ctx.lineTo(px, H - pad.b); ctx.stroke();
+    ctx.fillText(x.toFixed(1), px - 8, H - pad.b + 16);
+  }
+  ctx.fillText("20 口纯正常钻进负井误报率 neg_FA/d（越靠左越好）", pad.l + 95, H - 8);
+  ctx.save(); ctx.translate(14, H / 2 + 40); ctx.rotate(-Math.PI / 2);
+  ctx.fillText("140 正样本 4h 命中率（越高越好）", 0, 0); ctx.restore();
+
+  // v9 前沿连线
+  const v9Pts = [
+    { name: "v9_+R2", x: 0.157, y: 41.4, c: "#4ade80" },
+    { name: "v9_strict", x: 0.209, y: 43.6, c: "#38bdf8" },
+    { name: "v9_ops", x: 0.314, y: 50.7, c: "#38bdf8" },
+    { name: "v9_bal", x: 0.419, y: 53.6, c: "#fbbf24" },
+  ];
+  const oldPts = [
+    { name: "v4", x: 0.157, y: 26.4, c: "#94a3b8" },
+    { name: "v6", x: 0.157, y: 28.6, c: "#94a3b8" },
+    { name: "v8.3", x: 0.157, y: 37.9, c: "#2dd4bf" },
+    { name: "v7因果", x: 0.470, y: 40.7, c: "#f87171" },
+  ];
+
+  const toX = v => pad.l + pw * (v / 0.55);
+  const toY = v => pad.t + ph * (1 - (v - 20) / 40);
+
+  ctx.beginPath();
+  ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2.5;
+  v9Pts.forEach((p, i) => i === 0 ? ctx.moveTo(toX(p.x), toY(p.y)) : ctx.lineTo(toX(p.x), toY(p.y)));
+  ctx.stroke();
+
+  // 绘制所有点
+  [...oldPts, ...v9Pts].forEach(p => {
+    const px = toX(p.x), py = toY(p.y);
+    ctx.beginPath(); ctx.arc(px, py, 6, 0, Math.PI * 2);
+    ctx.fillStyle = p.c; ctx.fill();
+    ctx.strokeStyle = isLight ? "#fff" : "#0b1120"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = isLight ? "#0f172a" : "#e2e8f0";
+    ctx.font = "bold 11.5px Microsoft YaHei";
+    const dx = p.name === "v7因果" ? -42 : 9;
+    const dy = p.name === "v4" ? 13 : (p.name === "v9_strict" ? 14 : -6);
+    ctx.fillText(p.name, px + dx, py + dy);
+  });
+  ctx.fillStyle = "#38bdf8"; ctx.font = "bold 12px Microsoft YaHei";
+  ctx.fillText("★ v9 Pareto 前沿（全面支配旧模型）", pad.l + 10, pad.t + 14);
+}
+
+// ================= 交互式动画仿真实验室 =================
+const N_STEPS = 120; // t = -60 .. +59 min
+let curSc = 0, curT = 0, playing = true, speed = 1, opsEnabled = true;
+let animTick = 0;
+
+function genScenarioData(sc) {
+  const arr = [];
+  let c15 = 0, ss = 0, cum = 0;
+  for (let i = 0; i < N_STEPS; i++) {
+    const tMin = i - 60; // 0 为起漏时刻
+    let pstate = 1, tripping = 0, ops = 0;
+    let dv = (Math.sin(i * 0.7) * 0.03 + Math.cos(i * 1.3) * 0.02);
+    let rflow = -0.01 + Math.sin(i * 0.5) * 0.015;
+    let trq = 0.08 + Math.abs(Math.sin(i * 0.4)) * 0.06;
+    let frisk = 0.72, pa = 0.20;
+
+    if (sc === 0) {
+      // 泵循环井漏：t=-25 出现扭矩波动与微漏前兆，t=0 真实开漏
+      if (tMin >= -25 && tMin < 0) {
+        trq = 0.55 + Math.sin(i) * 0.12;
+        dv -= 0.05;
+      }
+      if (tMin >= 0) {
+        dv -= 0.24 + Math.min(0.18, tMin * 0.008);
+        rflow = -0.14 - Math.min(0.28, tMin * 0.012);
+        pa = Math.min(0.95, 0.35 + tMin * 0.025);
+        trq = 0.48;
+      }
+    } else if (sc === 1) {
+      // 停泵静置井漏：t=-12 停泵，t=0 静置期间液面持续下降
+      if (tMin >= -12) { pstate = 0; rflow = 0; trq = 0; }
+      if (tMin >= 0) {
+        dv -= 0.21 + Math.min(0.12, tMin * 0.004);
+        pa = Math.min(0.85, 0.30 + tMin * 0.025);
+      }
+    } else if (sc === 2) {
+      // 起下钻超额漏失：t=-15 开始起钻，扣除排代后 t=0 仍净亏空
+      if (tMin >= -15) { pstate = 0; tripping = 1; rflow = 0; trq = 0; }
+      if (tMin >= 0) {
+        dv -= 0.23 + Math.min(0.10, tMin * 0.005);
+        pa = Math.min(0.85, 0.30 + tMin * 0.024);
+      }
+    } else if (sc === 3) {
+      // 正常钻进 + 计划试压（t=-5..+20）：池量短暂波动，但 ops_gate=2 降级抑制 L3
+      frisk = 0.25;
+      if (tMin >= -5 && tMin <= 22) {
+        ops = 2;
+        dv -= 0.16;
+        rflow = -0.10;
+        pa = 0.55;
+      } else if (tMin > 22 && tMin <= 36) {
+        dv += 0.14; // 试压结束回流
+      }
+    }
+
+    cum += dv;
+    const prev15 = i >= 15 ? arr[i - 15].cum : 0;
+    const prev30 = i >= 30 ? arr[i - 30].cum : 0;
+    const prev5  = i >= 5  ? arr[i - 5].cum  : 0;
+    c15 = cum - prev15;
+    const rate30 = Math.max(0, -(cum - prev30) / 0.5);
+    const k5 = (cum - prev5) / 5.0;
+    const sig5 = 0.05;
+    ss = Math.max(0, ss + (-k5 / sig5 - 0.35) * 0.18);
+    if (dv > 0.05) ss = Math.max(0, ss - 0.4);
+
+    // 概率计算（Regime 1）
+    const rfPos = Math.max(0, -rflow);
+    const jf = Math.min(1, ss / 3.0) * rfPos;
+    const z = -2.4 + 0.45 * ((rate30 - 2.0) / 3.0) + 0.42 * ((ss - 1.3) / 2.0)
+              + 0.29 * ((jf - 0.04) / 0.11) + 0.20 * ((rfPos - 0.05) / 0.14)
+              + 0.15 * ((pa - 0.35) / 0.28) + 0.25 * ((frisk - 0.35) / 0.30)
+              + 0.13 * ((trq - 0.15) / 0.25);
+    const prob = pstate === 1 ? (1 / (1 + Math.exp(-z))) : 0.05;
+
+    const precursor = (frisk >= 0.40) && (trq >= 0.40 || ss >= 1.2);
+    const hitR1 = (pstate === 1 && !tripping && c15 <= -0.8 && prob >= 0.811);
+    const hitR2 = (pstate === 0 && !tripping && tMin >= -4 && c15 <= -2.0 && rate30 >= 3.0 && ss >= 1.8 && pa >= 0.35);
+    const hitR3 = (tripping === 1 && c15 <= -2.2 && rate30 >= 3.5 && ss >= 2.0 && pa >= 0.35);
+
+    arr.push({ tMin, cum, c15, rate30, ss, rflow, trq, pa, prob, pstate, tripping, ops, precursor, hitR1, hitR2, hitR3 });
+  }
+  return arr;
+}
+
+let simData = genScenarioData(0);
+
+function selectScenario(idx) {
+  curSc = idx;
+  for (let i = 0; i < 4; i++) document.getElementById("sc" + i).classList.toggle("active", i === idx);
+  simData = genScenarioData(idx);
+  curT = 0;
+  document.getElementById("timeSlider").value = 0;
+  renderSimFrame();
+}
+function togglePlay() {
+  playing = !playing;
+  document.getElementById("playBtn").textContent = playing ? "⏸ 暂停" : "▶ 播放";
+}
+function resetSim() {
+  curT = 0;
+  document.getElementById("timeSlider").value = 0;
+  renderSimFrame();
+}
+function cycleSpeed() {
+  speed = speed === 1 ? 2 : (speed === 2 ? 4 : 1);
+  document.getElementById("speedBtn").textContent = `速度: ${speed}×`;
+}
+function toggleOps() {
+  opsEnabled = !opsEnabled;
+  const b = document.getElementById("opsBtn");
+  b.textContent = "ops_gate: " + (opsEnabled ? "开" : "关");
+  b.classList.toggle("active", opsEnabled);
+  renderSimFrame();
+}
+function scrubTime(v) {
+  curT = parseInt(v, 10);
+  renderSimFrame();
+}
+
+function renderSimFrame() {
+  const d = simData[curT];
+  document.getElementById("curTimeLbl").textContent = `当前时刻：t = ${d.tMin >= 0 ? "+" : ""}${d.tMin} min`;
+  document.getElementById("vC15").textContent = d.c15.toFixed(2) + " m³";
+  document.getElementById("vSS").textContent = d.ss.toFixed(2);
+  document.getElementById("vPA").textContent = d.pa.toFixed(2);
+  document.getElementById("vProb").textContent = d.prob.toFixed(3);
+
+  const supOps = opsEnabled && d.ops === 2;
+  const isL3 = !supOps && (d.hitR1 || d.hitR2 || d.hitR3);
+  const isL2Sup = supOps && (d.hitR1 || d.hitR2 || d.hitR3);
+
+  const banner = document.getElementById("alarmBanner");
+  const atxt = document.getElementById("alarmText");
+  if (isL3) {
+    banner.className = "alarm-banner crit";
+    const who = d.hitR1 ? "Regime 1（泵循环 14 维逻辑回归）" : (d.hitR2 ? "Regime 2（停泵静置多池一致净亏空）" : "Regime 3（起下钻精确排代超额漏失）");
+    atxt.textContent = `三级井漏确报 L3！触发通道：${who}`;
+  } else if (isL2Sup) {
+    banner.className = "alarm-banner warn";
+    atxt.textContent = "计划试压门控（ops_gate=2）生效：已将疑似液面波动自动降级为 L2 提示，成功避免误报！";
+  } else if (d.precursor) {
+    banner.className = "alarm-banner warn";
+    atxt.textContent = "黄色事前风险预警：高风险层位 + 力学/慢速 CUSUM 前兆，建议 EISC 重点盯防！";
+  } else {
+    banner.className = "alarm-banner ok";
+    atxt.textContent = d.pstate === 1 ? "状态正常：泵循环稳态监测中（严格因果递推）" : (d.tripping ? "起下钻监测中：精确排代体积实时补偿中" : "停泵静置监测中：Regime 2 守护就绪");
+  }
+
+  drawChartCanvas();
+  drawRigCanvas(d, isL3, isL2Sup);
+}
+
+function drawChartCanvas() {
+  const cv = document.getElementById("chartCanvas");
+  const ctx = cv.getContext("2d");
+  const isLight = document.body.classList.contains("light");
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const panels = [
+    { title: "① 精确补偿累计池增量 cum (m³) 与 15m 净增量 c15", y0: 14, h: 118, min: -14, max: 2, color: "#38bdf8", key: "cum" },
+    { title: "② 慢尺度 CUSUM S_slow（蓝色）与 扭矩前兆 torque_anom（紫色）", y0: 150, h: 118, min: 0, max: 10, color: "#2dd4bf", key: "ss" },
+    { title: "③ Regime 1 融合概率 P(t) 与 报警阈值 τ = 0.811", y0: 286, h: 126, min: 0, max: 1.05, color: "#f87171", key: "prob" },
+  ];
+  const padL = 48, padR = 16, pw = W - padL - padR;
+  const xOf = idx => padL + (idx / (N_STEPS - 1)) * pw;
+
+  panels.forEach((p, pi) => {
+    // 面板背景框
+    ctx.fillStyle = isLight ? "rgba(15,23,42,0.03)" : "rgba(255,255,255,0.02)";
+    ctx.fillRect(padL, p.y0 + 18, pw, p.h - 22);
+    ctx.strokeStyle = isLight ? "rgba(15,23,42,0.12)" : "rgba(148,163,184,0.16)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(padL, p.y0 + 18, pw, p.h - 22);
+
+    ctx.fillStyle = isLight ? "#0f172a" : "#cbd5e1";
+    ctx.font = "bold 11.5px Microsoft YaHei";
+    ctx.fillText(p.title, padL, p.y0 + 12);
+
+    const yOf = val => {
+      const clamped = Math.max(p.min, Math.min(p.max, val));
+      return p.y0 + 18 + (p.h - 22) * (1 - (clamped - p.min) / (p.max - p.min));
+    };
+
+    // 标尺文字
+    ctx.fillStyle = isLight ? "#475569" : "#94a3b8";
+    ctx.font = "10.5px Consolas";
+    ctx.fillText(p.max.toFixed(1), 6, p.y0 + 28);
+    ctx.fillText(p.min.toFixed(1), 6, p.y0 + p.h - 6);
+
+    // t=0 真实起漏/事件参考线
+    const x0 = xOf(60);
+    ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = "rgba(251,191,36,0.45)";
+    ctx.beginPath(); ctx.moveTo(x0, p.y0 + 18); ctx.lineTo(x0, p.y0 + p.h - 4); ctx.stroke();
+    ctx.restore();
+
+    // 第 3 面板绘制阈值线 0.811
+    if (pi === 2) {
+      const yt = yOf(0.811);
+      ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = "#f87171"; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(padL, yt); ctx.lineTo(padL + pw, yt); ctx.stroke();
+      ctx.fillStyle = "#f87171"; ctx.fillText("τ = 0.811", padL + pw - 56, yt - 5);
+      ctx.restore();
+    }
+
+    // 事前预警底色带
+    for (let i = 0; i <= curT; i++) {
+      if (simData[i].precursor) {
+        ctx.fillStyle = "rgba(251,191,36,0.12)";
+        ctx.fillRect(xOf(i), p.y0 + 18, pw / N_STEPS + 1, p.h - 22);
+      }
+      const sup = opsEnabled && simData[i].ops === 2;
+      if (!sup && (simData[i].hitR1 || simData[i].hitR2 || simData[i].hitR3)) {
+        ctx.fillStyle = "rgba(248,113,113,0.16)";
+        ctx.fillRect(xOf(i), p.y0 + 18, pw / N_STEPS + 1, p.h - 22);
+      }
+    }
+
+    // 主曲线
+    ctx.beginPath(); ctx.strokeStyle = p.color; ctx.lineWidth = 2.2;
+    for (let i = 0; i <= curT; i++) {
+      const x = xOf(i), y = yOf(simData[i][p.key]);
+      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // 第 2 面板叠加扭矩前兆
+    if (pi === 1) {
+      ctx.beginPath(); ctx.strokeStyle = "#a78bfa"; ctx.lineWidth = 1.6;
+      for (let i = 0; i <= curT; i++) {
+        const x = xOf(i), y = yOf(simData[i].trq * 8);
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    // 当前游标点
+    const cx = xOf(curT), cy = yOf(simData[curT][p.key]);
+    ctx.beginPath(); ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = p.color; ctx.fill();
+  });
+}
+
+function drawRigCanvas(d, isL3, isL2Sup) {
+  const cv = document.getElementById("rigCanvas");
+  const ctx = cv.getContext("2d");
+  const isLight = document.body.classList.contains("light");
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // 标题
+  ctx.fillStyle = isLight ? "#0f172a" : "#e2e8f0";
+  ctx.font = "bold 13px Microsoft YaHei";
+  ctx.fillText("实时井筒 & 泥浆池物理状态动画", 14, 22);
+
+  // 左侧：井筒与地层
+  const wx = 95, wy = 48, ww = 76, wh = 290;
+  // 地层背景
+  ctx.fillStyle = isLight ? "#e2e8f0" : "#1e293b";
+  ctx.fillRect(22, wy, 215, wh);
+  // 高风险裂缝层位带
+  ctx.fillStyle = "rgba(167,139,250,0.22)";
+  ctx.fillRect(22, wy + 175, 215, 72);
+  ctx.fillStyle = "#a78bfa"; ctx.font = "11px Microsoft YaHei";
+  ctx.fillText("高风险裂缝层位", 26, wy + 193);
+
+  // 井筒环空（泥浆）
+  ctx.fillStyle = "rgba(56,189,248,0.22)";
+  ctx.fillRect(wx, wy, ww, wh);
+  ctx.strokeStyle = "#64748b"; ctx.lineWidth = 2;
+  ctx.strokeRect(wx, wy, ww, wh);
+
+  // 钻柱与钻头（起下钻时移动）
+  const bitOffset = d.tripping ? Math.sin(curT * 0.18) * 35 - 30 : 0;
+  const pipeH = 225 + bitOffset;
+  ctx.fillStyle = "#94a3b8";
+  ctx.fillRect(wx + ww / 2 - 7, wy - 12, 14, pipeH);
+  // 钻头
+  ctx.fillStyle = d.pstate === 1 ? "#38bdf8" : "#cbd5e1";
+  ctx.beginPath();
+  ctx.moveTo(wx + ww / 2 - 14, wy - 12 + pipeH);
+  ctx.lineTo(wx + ww / 2 + 14, wy - 12 + pipeH);
+  ctx.lineTo(wx + ww / 2, wy + 6 + pipeH);
+  ctx.closePath(); ctx.fill();
+
+  // 泵循环流动粒子
+  if (d.pstate === 1) {
+    ctx.fillStyle = "#38bdf8";
+    for (let k = 0; k < 8; k++) {
+      const py = wy + ((k * 36 + animTick * 3) % (wh - 20));
+      ctx.beginPath(); ctx.arc(wx + 14, wy + wh - (py - wy), 3, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(wx + ww - 14, wy + wh - (py - wy), 3, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  // 漏失裂缝动画（t >= 0 且非正常试压场景）
+  if (d.tMin >= 0 && curSc !== 3) {
+    ctx.strokeStyle = "#f87171"; ctx.lineWidth = 2.5;
+    for (let f = 0; f < 3; f++) {
+      const fy = wy + 190 + f * 18;
+      ctx.beginPath();
+      ctx.moveTo(wx + ww, fy);
+      ctx.lineTo(wx + ww + 22 + (animTick % 12), fy - 5);
+      ctx.lineTo(wx + ww + 44 + (animTick % 14), fy + 4);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#f87171"; ctx.font = "bold 11.5px Microsoft YaHei";
+    ctx.fillText("泥浆漏入地层!", wx + ww + 8, wy + 180);
+  }
+
+  // 右侧：3 个连通泥浆池液位
+  const px0 = 264, py0 = 86, pw = 46, ph = 180;
+  ctx.fillStyle = isLight ? "#334155" : "#cbd5e1";
+  ctx.font = "bold 12px Microsoft YaHei";
+  ctx.fillText("连通活动泥浆池（3 池同步）", px0 - 4, py0 - 14);
+
+  const dropRatio = Math.max(0, Math.min(0.65, -d.cum / 16));
+  for (let t = 0; t < 3; t++) {
+    const tx = px0 + t * 56;
+    ctx.strokeStyle = isL3 ? "#f87171" : "#38bdf8"; ctx.lineWidth = 1.8;
+    ctx.strokeRect(tx, py0, pw, ph);
+    const lvlH = ph * (0.78 - dropRatio + Math.sin(animTick * 0.1 + t) * 0.01);
+    const fillY = py0 + ph - lvlH;
+    ctx.fillStyle = isL3 ? "rgba(248,113,113,0.45)" : (d.precursor ? "rgba(251,191,36,0.42)" : "rgba(56,189,248,0.38)");
+    ctx.fillRect(tx + 2, fillY, pw - 4, lvlH - 2);
+    ctx.fillStyle = isLight ? "#0f172a" : "#e2e8f0"; ctx.font = "11px Consolas";
+    ctx.fillText("P" + (t + 1), tx + 15, py0 + ph + 16);
+  }
+
+  // 右下工况徽章
+  const modeStr = d.pstate === 1 ? "工况：泵循环 (R1)" : (d.tripping ? "工况：起下钻 (R3)" : "工况：停泵静置 (R2)");
+  ctx.fillStyle = isLight ? "#0284c7" : "#38bdf8";
+  ctx.font = "bold 12px Microsoft YaHei";
+  ctx.fillText(modeStr, px0, py0 + ph + 44);
+  if (d.ops === 2) {
+    ctx.fillStyle = "#fbbf24";
+    ctx.fillText("日志：计划试压作业 (ops=2)", px0, py0 + ph + 64);
+  }
+}
+
+function tickLoop() {
+  animTick++;
+  if (playing && animTick % Math.max(1, Math.round(12 / speed)) === 0) {
+    curT = (curT + 1) % N_STEPS;
+    document.getElementById("timeSlider").value = curT;
+    renderSimFrame();
+  } else {
+    // 保持井筒粒子动画流畅
+    const d = simData[curT];
+    const supOps = opsEnabled && d.ops === 2;
+    const isL3 = !supOps && (d.hitR1 || d.hitR2 || d.hitR3);
+    drawRigCanvas(d, isL3, supOps && (d.hitR1 || d.hitR2 || d.hitR3));
+  }
+  requestAnimationFrame(tickLoop);
+}
+
+// 启动初始化
+initWeights();
+calcInteractiveProb();
+drawPareto();
+renderSimFrame();
+requestAnimationFrame(tickLoop);
+</script>
+</body>
+</html>
